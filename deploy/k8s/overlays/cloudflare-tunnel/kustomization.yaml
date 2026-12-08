@@ -1,0 +1,26 @@
+# k3s overlay + a Cloudflare Tunnel: the cluster opens outbound connections
+# to Cloudflare and exposes no public port at all (docs/deployment/cloudflare.md).
+#   kubectl -n ride-hailing create secret generic cloudflared-token --from-literal=token=<TUNNEL_TOKEN>
+#   kubectl apply -k deploy/k8s/overlays/cloudflare-tunnel
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ride-hailing
+
+resources:
+  - ../k3s
+  - cloudflared.yaml
+
+# The tunnel reaches the Services directly, so Traefik is not in the path.
+patches:
+  - target: { kind: IngressRoute, name: ride-hailing }
+    patch: |
+      $patch: delete
+      apiVersion: traefik.io/v1alpha1
+      kind: IngressRoute
+      metadata: { name: ride-hailing }
+  - target: { kind: Middleware, name: deny-all }
+    patch: |
+      $patch: delete
+      apiVersion: traefik.io/v1alpha1
+      kind: Middleware
+      metadata: { name: deny-all }

@@ -1,0 +1,88 @@
+# location: the same binary serving the drivers' GPS sockets (/ws/driver).
+# It is split from `api` so thousands of long-lived sockets scale, drain and
+# fail independently of REST traffic (location-svc in the roadmap).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: location
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/name: location }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: location, ride-hailing/role: http }
+    spec:
+      # Sockets close when the pod stops; driver apps reconnect to another pod.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: location
+          image: ride-hailing
+          args: ["serve"]
+          ports: [{ name: http, containerPort: 8000 }]
+          envFrom:
+            - configMapRef: { name: ride-hailing-config }
+            - secretRef: { name: ride-hailing-secrets }
+          env:
+            - { name: DB_MAX_CONNECTIONS, value: "5" }
+          readinessProbe:
+            httpGet: { path: /up, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /up, port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 500m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: storage, mountPath: /app/storage }
+      volumes:
+        - name: storage
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: location
+spec:
+  selector: { app.kubernetes.io/name: location }
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+# Scaling on open sockets needs a custom metric (Prometheus + adapter, see
+# docs/deployment/kubernetes.md). CPU tracks it closely because every socket
+# message is one Lua call; this is the fallback that works everywhere.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: location
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: location }
+  minReplicas: 2
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies: [{ type: Pods, value: 1, periodSeconds: 300 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: location
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: location }

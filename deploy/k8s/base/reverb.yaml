@@ -1,0 +1,48 @@
+# reverb: the realtime gateway riders and drivers subscribe to (Pusher
+# protocol). The built-in `reverb:start` keeps channel state in memory and
+# does not scale past one process, so it runs as a single replica with the
+# Recreate strategy. For more, swap in a Pusher-compatible cluster (soketi
+# with its Redis adapter) or managed Reverb: docs/realtime.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reverb
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: reverb }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: reverb }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: reverb
+          image: ride-hailing
+          args: ["reverb:start", "--host=0.0.0.0", "--port=8080"]
+          ports: [{ name: ws, containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: ride-hailing-config }
+            - secretRef: { name: ride-hailing-secrets }
+          readinessProbe:
+            tcpSocket: { port: ws }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reverb
+spec:
+  selector: { app.kubernetes.io/name: reverb }
+  ports: [{ name: ws, port: 8080, targetPort: ws }]

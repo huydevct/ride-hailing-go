@@ -1,0 +1,30 @@
+# Single-node or small k3s cluster: Postgres + PostGIS and Valkey run in the
+# cluster, Traefik (bundled with k3s) routes the public hostnames.
+#   cp secrets.env.example secrets.env   # fill in, never commit
+#   kubectl apply -k deploy/k8s/overlays/k3s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ride-hailing
+
+resources:
+  - ../../base
+  - postgres.yaml
+  - valkey.yaml
+  - ingressroute.yaml
+
+secretGenerator:
+  - name: ride-hailing-secrets
+    envs: [secrets.env]
+    options: { disableNameSuffixHash: true }
+
+patches:
+  # A small cluster: fewer replicas than the base.
+  - target: { kind: HorizontalPodAutoscaler, name: worker }
+    patch: |
+      - { op: replace, path: /spec/minReplicas, value: 2 }
+  - target: { kind: Deployment, name: worker }
+    patch: |
+      - { op: replace, path: /spec/replicas, value: 2 }
+  - target: { kind: ConfigMap, name: ride-hailing-config }
+    patch: |
+      - { op: replace, path: /data/APP_URL, value: "https://api.example.com" }

@@ -1,0 +1,9 @@
+.git
+.env
+.env.testing
+storage/logs/*
+storage/framework/*
+deploy/
+docs/
+*.md
+app

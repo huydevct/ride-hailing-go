@@ -1,0 +1,39 @@
+# Non-secret settings shared by every role. Secrets (APP_KEY, JWT_SECRET,
+# DATABASE_URL, REDIS_URL, REVERB_APP_SECRET, INTERNAL_TOKEN) live in the
+# `ride-hailing-secrets` Secret: see docs/deployment/kubernetes.md.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ride-hailing-config
+data:
+  APP_NAME: ride-hailing
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_URL: https://api.example.com
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: info
+  OTEL_SDK_DISABLED: "true"
+  SERVER_HOST: 0.0.0.0
+  SERVER_PORT: "8000"
+  SERVER_SHUTDOWN_TIMEOUT: "25"
+  SERVER_MAX_CONNECTIONS: "65000"
+  DB_MAX_CONNECTIONS: "20"
+  REDIS_DB: "0"
+  REDIS_CACHE_DB: "1"
+  CACHE_STORE: redis
+  QUEUE_CONNECTION: redis
+  BROADCAST_CONNECTION: reverb
+  REVERB_APP_ID: ride-hailing
+  REVERB_APP_KEY: ride-hailing-key
+  REVERB_HOST: reverb
+  REVERB_PORT: "8080"
+  REVERB_SCHEME: http
+  RIDE_CITY: hn
+  DISPATCH_OFFER_TIMEOUT: "10"
+  DISPATCH_MATCH_DEADLINE: "90"
+  DISPATCH_RETRY_DELAY: "3"
+  FLEET_HEARTBEAT_TTL: "30"
+  FLEET_MIN_UPDATE_MS: "1000"
+  FLEET_SAMPLE_EVERY: "6"
+  FLEET_RESERVATION_TTL: "20"
+  PRICING_H3_RESOLUTION: "8"

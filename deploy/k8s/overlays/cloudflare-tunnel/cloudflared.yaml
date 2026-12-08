@@ -1,0 +1,61 @@
+# cloudflared in "remotely managed" mode: the public hostnames and the
+# Service each one goes to are set in the Cloudflare dashboard (Zero Trust →
+# Networks → Tunnels → Public Hostnames), e.g.
+#   api.example.com  path ^/ws/driver$        → http://location.ride-hailing.svc:80
+#   api.example.com  path ^/api/v1/internal   → http_status:404
+#   api.example.com  (everything else)        → http://api.ride-hailing.svc:80
+#   ws.example.com                             → http://reverb.ride-hailing.svc:8080
+# Two replicas = two connectors; Cloudflare balances and fails over between them.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/name: cloudflared }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: cloudflared }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:latest
+          args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom: { secretKeyRef: { name: cloudflared-token, key: token } }
+          livenessProbe:
+            httpGet: { path: /ready, port: 2000 }
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+# cloudflared dials out to Cloudflare (7844 QUIC/HTTP2, 443) and in to the
+# application Services.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-cloudflared-egress
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: cloudflared } }
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - { protocol: TCP, port: 7844 }
+        - { protocol: UDP, port: 7844 }
+        - { protocol: TCP, port: 443 }
+    - to:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/name, operator: In, values: [api, location, reverb] }

@@ -1,0 +1,53 @@
+# worker: queue workers (matching-svc + consumers). Each one also ticks the
+# outbox relay, the recovery sweep and the surge computation; the sweeps take
+# a Valkey lock so they run once per interval cluster-wide.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app.kubernetes.io/name: worker }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: worker }
+    spec:
+      # A worker finishes its in-flight jobs on SIGTERM; a job cut short is
+      # retried, and the recovery sweep re-drives anything left behind.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: worker
+          image: ride-hailing
+          args: ["queue:work", "--sleep=0", "--concurrency=32"]
+          envFrom:
+            - configMapRef: { name: ride-hailing-config }
+            - secretRef: { name: ride-hailing-secrets }
+          resources:
+            requests: { cpu: 250m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: storage, mountPath: /app/storage }
+      volumes:
+        - name: storage
+          emptyDir: {}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: worker
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: worker }
+  minReplicas: 3
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }

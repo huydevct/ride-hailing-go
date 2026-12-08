@@ -1,0 +1,35 @@
+# Traefik (bundled with k3s) routes two hostnames:
+#   api.example.com  /api/v1/*, /broadcasting/auth → api;  /ws/driver → location
+#   ws.example.com   → reverb (Pusher protocol)
+# /api/v1/internal/* is for operators and other services only: it is refused
+# at the edge, and still needs X-Internal-Token inside the cluster.
+# TLS: with Cloudflare in front (docs/deployment/cloudflare.md) use a
+# Cloudflare Origin Certificate stored as the `origin-tls` Secret.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: deny-all
+spec:
+  ipAllowList:
+    sourceRange: ["127.0.0.1/32"]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ride-hailing
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`api.example.com`) && PathPrefix(`/api/v1/internal`)
+      priority: 100
+      middlewares: [{ name: deny-all }]
+      services: [{ name: api, port: 80 }]
+    - match: Host(`api.example.com`) && Path(`/ws/driver`)
+      priority: 90
+      services: [{ name: location, port: 80 }]
+    - match: Host(`api.example.com`) && (PathPrefix(`/api/`) || Path(`/broadcasting/auth`) || Path(`/up`))
+      services: [{ name: api, port: 80 }]
+    - match: Host(`ws.example.com`)
+      services: [{ name: reverb, port: 8080 }]
+  tls:
+    secretName: origin-tls
